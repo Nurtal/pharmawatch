@@ -4,10 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PharmaWatch</title>
+
+  <!--
+    Favicon : icône pilule deux tons encodée en SVG inline (data URI).
+    La pilule est dessinée via deux rectangles arrondis superposés, pivotés à -45°.
+  -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg transform='rotate(-45,16,16)'%3E%3Crect x='4' y='11' width='24' height='10' rx='5' fill='%232563eb'/%3E%3Crect x='4' y='11' width='12' height='10' rx='5' fill='%2393c5fd'/%3E%3Cline x1='16' y1='11' x2='16' y2='21' stroke='white' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS via CDN — pas de build step nécessaire pour ce projet statique -->
   <script src="https://cdn.tailwindcss.com"></script>
+
   <style>
-    /* Dual range slider */
+    /*
+      ── Dual range slider ──────────────────────────────────────────
+      Deux <input type="range"> sont superposés sur le même conteneur.
+      Le fond (range-track-bg) est gris, la plage sélectionnée (range-track)
+      est bleue et positionnée dynamiquement par JS via left/width en %.
+      pointer-events: none sur les inputs pour que le z-index ne bloque pas,
+      pointer-events: all rétabli sur les thumbs uniquement.
+    */
     .range-slider { position: relative; height: 6px; }
     .range-slider input[type=range] {
       position: absolute;
@@ -54,6 +69,8 @@
       background: #e2e8f0;
       top: 0;
     }
+
+    /* Spinner d'attente pendant les requêtes API */
     .spinner {
       border: 3px solid #e2e8f0;
       border-top-color: #2563eb;
@@ -67,47 +84,36 @@
 </head>
 <body class="bg-slate-50 min-h-screen font-sans text-slate-800">
 
-  <!-- Header -->
+  <!-- ── Header ──────────────────────────────────────────────────── -->
   <header class="bg-blue-700 text-white shadow-md">
-    <div class="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <!-- Pill icon -->
-        <svg class="w-8 h-8 flex-shrink-0" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-          <g transform="rotate(-45,16,16)">
-            <rect x="4" y="11" width="24" height="10" rx="5" fill="white" fill-opacity="0.25"/>
-            <rect x="4" y="11" width="12" height="10" rx="5" fill="white" fill-opacity="0.7"/>
-            <line x1="16" y1="11" x2="16" y2="21" stroke="white" stroke-opacity="0.4" stroke-width="1"/>
-          </g>
-        </svg>
-        <div>
-          <h1 class="text-xl font-bold tracking-tight">PharmaWatch</h1>
-          <p class="text-blue-200 text-xs">Clinical trial adverse effects · PubMed search</p>
-        </div>
-      </div>
-      <!-- Partner logos -->
-      <div class="flex items-center gap-3 flex-shrink-0">
-        <img src="https://www.bretagne.ars.sante.fr/sites/default/files/2017-03/une_logo_ARS_0.jpg"
-             alt="ARS Bretagne" title="ARS Bretagne"
-             class="h-9 rounded bg-white px-1.5 py-0.5 object-contain"
-             onerror="this.style.display='none'" />
-        <img src="https://www.chu-rennes.fr/typo3conf/ext/stratis_site/Resources/Public/Images/logo.png"
-             alt="CHU de Rennes" title="CHU de Rennes"
-             class="h-9 rounded bg-white px-1.5 py-0.5 object-contain"
-             onerror="this.style.display='none'" />
-        <img src="https://www.chu-brest.fr/assets/images/establishments/logo_brest.svg"
-             alt="CHU de Brest" title="CHU de Brest"
-             class="h-9 rounded bg-white px-1.5 py-0.5 object-contain"
-             onerror="this.style.display='none'" />
+    <div class="max-w-4xl mx-auto px-6 py-4 flex items-center gap-3">
+      <!-- Icône pilule SVG inline (même dessin que le favicon) -->
+      <svg class="w-8 h-8 flex-shrink-0" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+        <g transform="rotate(-45,16,16)">
+          <rect x="4" y="11" width="24" height="10" rx="5" fill="white" fill-opacity="0.25"/>
+          <rect x="4" y="11" width="12" height="10" rx="5" fill="white" fill-opacity="0.7"/>
+          <line x1="16" y1="11" x2="16" y2="21" stroke="white" stroke-opacity="0.4" stroke-width="1"/>
+        </g>
+      </svg>
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">PharmaWatch</h1>
+        <p class="text-blue-200 text-xs">Clinical trial adverse effects · PubMed search</p>
       </div>
     </div>
   </header>
 
   <main class="max-w-4xl mx-auto px-6 py-8 space-y-6">
 
-    <!-- Search card -->
+    <!-- ── Carte de recherche ───────────────────────────────────── -->
     <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
 
-      <!-- Mode tabs -->
+      <!--
+        Onglets de sélection du mode de recherche :
+        - "Guided search" : l'utilisateur entre maladie + médicament,
+          la requête PubMed est construite automatiquement.
+        - "PubMed query"  : l'utilisateur colle directement une requête
+          PubMed (pour les cas avancés / requêtes complexes).
+      -->
       <div class="flex gap-1 mb-5 bg-slate-100 rounded-lg p-1 w-fit">
         <button id="tab-guided" onclick="setMode('guided')"
           class="px-4 py-1.5 rounded-md text-sm font-medium transition-colors bg-white text-blue-700 shadow-sm">
@@ -119,7 +125,7 @@
         </button>
       </div>
 
-      <!-- Guided mode -->
+      <!-- Mode guidé : deux champs texte (maladie + médicament) -->
       <div id="mode-guided">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
           <div>
@@ -135,7 +141,11 @@
         </div>
       </div>
 
-      <!-- PubMed query mode -->
+      <!--
+        Mode requête PubMed : textarea pour coller une requête brute.
+        Le champ médicament reste optionnel et sert uniquement à la
+        classification AE (le drug name n'est pas utilisé dans la requête).
+      -->
       <div id="mode-query" class="hidden mb-6">
         <label class="block text-sm font-medium text-slate-600 mb-1" for="pubmed-query">PubMed query</label>
         <textarea id="pubmed-query" rows="3"
@@ -143,13 +153,20 @@
           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"></textarea>
         <p class="text-xs text-slate-400 mt-1">Paste any PubMed query. The date range slider below still applies.</p>
         <div class="mt-3">
-          <label class="block text-sm font-medium text-slate-600 mb-1" for="drug-query">Drug / Molecule <span class="font-normal text-slate-400">(optional — used for AE classification)</span></label>
+          <label class="block text-sm font-medium text-slate-600 mb-1" for="drug-query">
+            Drug / Molecule
+            <span class="font-normal text-slate-400">(optional — used for AE classification)</span>
+          </label>
           <input id="drug-query" type="text" placeholder="e.g. metformin"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
       </div>
 
-      <!-- Date range (shared) -->
+      <!--
+        Slider de plage d'années (partagé entre les deux modes).
+        Deux <input range> superposés permettent de définir un intervalle [min, max].
+        La barre bleue (#range-track) est repositionnée dynamiquement en JS.
+      -->
       <div class="mb-6">
         <div class="flex justify-between items-center mb-3">
           <label class="text-sm font-medium text-slate-600">Publication year range</label>
@@ -175,7 +192,12 @@
       </button>
     </section>
 
-    <!-- Status / progress -->
+    <!-- ── Barre de statut / progression ───────────────────────── -->
+    <!--
+      Affichée pendant les requêtes API. Contient :
+      - un message textuel (#status-text)
+      - une barre de progression (#progress-bar) mise à jour après chaque batch efetch
+    -->
     <div id="status" class="hidden bg-white rounded-xl border border-slate-200 px-5 py-4 shadow-sm space-y-2">
       <div class="flex items-center gap-3 text-sm text-slate-500">
         <div class="spinner"></div>
@@ -189,15 +211,16 @@
       </div>
     </div>
 
-    <!-- Error -->
+    <!-- ── Message d'erreur ─────────────────────────────────────── -->
     <div id="error-box" class="hidden bg-red-50 border border-red-200 text-red-700 rounded-xl px-5 py-3 text-sm"></div>
 
-    <!-- Results -->
+    <!-- ── Section résultats ────────────────────────────────────── -->
     <section id="results-section" class="hidden space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="text-base font-semibold text-slate-700">
           Results <span id="result-count" class="text-blue-600"></span>
         </h2>
+        <!-- Bouton d'export CSV — génère un fichier avec BOM UTF-8 pour Excel -->
         <button id="export-btn"
           class="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg transition-colors">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -207,6 +230,12 @@
         </button>
       </div>
 
+      <!--
+        Tableau des résultats.
+        Colonnes : PMID (lien PubMed) | Date | Title | Selection sentence | AE causality
+        Les colonnes Date et AE causality sont triables (clic sur l'en-tête).
+        Les icônes ⇅ / ↑ / ↓ sont injectées dynamiquement par renderResults().
+      -->
       <div class="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
         <table class="min-w-full text-sm">
           <thead class="bg-slate-100 text-slate-500 uppercase text-xs tracking-wide">
@@ -224,7 +253,7 @@
       </div>
     </section>
 
-    <!-- Empty state -->
+    <!-- ── État vide (aucun résultat) ───────────────────────────── -->
     <div id="empty-state" class="hidden text-center py-12 text-slate-400 text-sm">
       No articles found for this combination. Try broader terms.
     </div>
@@ -232,41 +261,81 @@
   </main>
 
   <script>
-    // ── Search mode toggle ────────────────────────────────────────
+    /*
+    ============================================================
+      ARCHITECTURE GÉNÉRALE
+    ============================================================
+    1. setMode()          — bascule entre les deux modes de recherche
+    2. updateSlider()     — met à jour le dual range slider
+    3. buildQuery()       — construit la requête PubMed en mode guidé
+    4. esearchWindow()    — appel NCBI esearch (retourne count + WebEnv)
+    5. efetchPage()       — appel NCBI efetch (retourne XML d'une page)
+    6. fetchAllArticles() — orchestration : pagination exhaustive,
+                            découpe en années si > 10 000 résultats
+    7. parseArticles()    — parse le XML PubMed → tableau d'objets article
+    8. extractSelectionSentence() — choisit la phrase la plus pertinente
+    9. classifyAE()       — classe la causalité AE (yes / no / unclear)
+   10. renderResults()    — affiche le tableau, gère le tri
+   11. Listeners          — bouton Search, Export CSV, en-têtes triables
+    ============================================================
+    */
+
+
+    // ── 1. MODE DE RECHERCHE ──────────────────────────────────────
+    // Deux modes : 'guided' (champs disease + drug) ou 'query' (requête brute).
     let currentMode = 'guided';
+
     function setMode(mode) {
       currentMode = mode;
+
+      // Affiche / masque les panneaux correspondants
       document.getElementById('mode-guided').classList.toggle('hidden', mode !== 'guided');
       document.getElementById('mode-query').classList.toggle('hidden',  mode !== 'query');
+
+      // Met à jour les classes CSS des onglets (actif vs inactif)
       const active   = 'bg-white text-blue-700 shadow-sm';
       const inactive = 'text-slate-500 hover:text-slate-700';
-      document.getElementById('tab-guided').className = `px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === 'guided' ? active : inactive}`;
-      document.getElementById('tab-query').className  = `px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === 'query'  ? active : inactive}`;
+      document.getElementById('tab-guided').className =
+        `px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === 'guided' ? active : inactive}`;
+      document.getElementById('tab-query').className  =
+        `px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === 'query'  ? active : inactive}`;
     }
 
-    // ── Range slider ──────────────────────────────────────────────
-    const minInput = document.getElementById('year-min');
-    const maxInput = document.getElementById('year-max');
+
+    // ── 2. DUAL RANGE SLIDER ──────────────────────────────────────
+    const minInput  = document.getElementById('year-min');
+    const maxInput  = document.getElementById('year-max');
     const yearLabel = document.getElementById('year-label');
-    const track = document.getElementById('range-track');
+    const track     = document.getElementById('range-track');
     const SLIDER_MIN = 1990, SLIDER_MAX = 2026;
 
     function updateSlider() {
       let lo = parseInt(minInput.value), hi = parseInt(maxInput.value);
+      // Garantit que lo <= hi même si l'utilisateur croise les deux curseurs
       if (lo > hi) { [lo, hi] = [hi, lo]; }
       yearLabel.textContent = `${lo} – ${hi}`;
+      // Repositionne la barre bleue en pourcentages
       const pct = v => (v - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN) * 100;
       track.style.left  = pct(lo) + '%';
       track.style.width = (pct(hi) - pct(lo)) + '%';
     }
     minInput.addEventListener('input', updateSlider);
     maxInput.addEventListener('input', updateSlider);
-    updateSlider();
+    updateSlider(); // initialisation
 
-    // ── PubMed helpers ────────────────────────────────────────────
-    const BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-    const EFETCH_BATCH = 200; // safe batch size for efetch
-    const RATE_DELAY   = 350; // ms between requests (< 3 req/s without API key)
+
+    // ── 3. CONSTRUCTION DE LA REQUÊTE PUBMED (mode guidé) ─────────
+    /*
+      Requête PubMed construite automatiquement depuis les champs disease/drug.
+      Structure :
+        (disease[MeSH Terms] OR disease[Title/Abstract])
+        AND (drug[MeSH Terms] OR drug[Title/Abstract])
+        AND "adverse effects"[Subheading]
+        AND "Clinical Trial"[Publication Type]
+    */
+    const BASE       = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+    const EFETCH_BATCH = 200; // articles par appel efetch (max safe sans API key)
+    const RATE_DELAY   = 350; // délai entre requêtes en ms (limite NCBI : 3 req/s)
 
     function buildQuery(disease, drug) {
       return [
@@ -277,7 +346,14 @@
       ].join(' ');
     }
 
-    /** Returns { webEnv, queryKey, count } for one year-window. */
+
+    // ── 4. ESEARCH — compte les résultats et ouvre une session History ──
+    /*
+      usehistory=y : NCBI stocke les résultats côté serveur sous une clé
+      (WebEnv + query_key), ce qui permet de les paginer ensuite via efetch
+      sans renvoyer toute la liste de PMIDs à chaque appel.
+      retmax=0 : on veut juste le count total, pas les IDs à ce stade.
+    */
     async function esearchWindow(query, startYear, endYear) {
       const url = BASE + 'esearch.fcgi?' + new URLSearchParams({
         db: 'pubmed', term: query, retmax: 0, retmode: 'json',
@@ -291,7 +367,13 @@
       return { webEnv: r.webenv, queryKey: r.querykey, count: parseInt(r.count, 10) };
     }
 
-    /** Fetches one efetch page using History server. */
+
+    // ── 5. EFETCH — récupère une page d'articles en XML ──────────
+    /*
+      On utilise WebEnv + query_key (History server) plutôt qu'une liste
+      explicite de PMIDs, ce qui est plus efficace pour les grands résultats.
+      retstart : décalage dans la liste (0-indexed).
+    */
     async function efetchPage(webEnv, queryKey, retstart) {
       const url = BASE + 'efetch.fcgi?' + new URLSearchParams({
         db: 'pubmed', WebEnv: webEnv, query_key: queryKey,
@@ -302,24 +384,27 @@
       return res.text();
     }
 
-    /**
-     * Exhaustive search over [startYear, endYear].
-     * - If a window has ≤ 10 000 results → fetch directly.
-     * - If > 10 000 → split year-by-year automatically.
-     * onProgress(fetched, total) called after each batch.
-     * rawQuery overrides the auto-built query when provided.
-     */
+
+    // ── 6. PAGINATION EXHAUSTIVE ──────────────────────────────────
+    /*
+      Stratégie :
+      - NCBI esearch est limité à 10 000 résultats par requête.
+      - Si une fenêtre [y0, y1] dépasse 10 000 → on la découpe année par année.
+      - Sinon on pagine normalement avec retstart += EFETCH_BATCH.
+      - Un Set de PMIDs déjà vus évite les doublons aux frontières d'années.
+      - rawQuery (mode PubMed query) remplace buildQuery() si fourni.
+    */
     async function fetchAllArticles(disease, drug, startYear, endYear, onProgress, rawQuery = null) {
       const query = rawQuery ?? buildQuery(disease, drug);
       const allArticles = [];
-      const seenPmids = new Set();
+      const seenPmids = new Set(); // dédoublonnage inter-fenêtres
 
       async function fetchWindow(y0, y1) {
         const { webEnv, queryKey, count } = await esearchWindow(query, y0, y1);
         if (count === 0) return;
 
         if (count > 10000 && y0 < y1) {
-          // Too large → split year by year
+          // Trop de résultats pour une seule requête → découpe année par année
           for (let y = y0; y <= y1; y++) {
             await fetchWindow(y, y);
             await new Promise(r => setTimeout(r, RATE_DELAY));
@@ -327,7 +412,7 @@
           return;
         }
 
-        // Paginate through all records in this window
+        // Pagination : on itère par tranches de EFETCH_BATCH
         for (let retstart = 0; retstart < count; retstart += EFETCH_BATCH) {
           const xml = await efetchPage(webEnv, queryKey, retstart);
           const articles = parseArticles(xml);
@@ -344,7 +429,7 @@
         }
       }
 
-      // Initial count check for the full range
+      // Pré-vérification du total sur la plage complète pour initialiser la barre
       const { count: totalCount } = await esearchWindow(query, startYear, endYear);
       if (totalCount === 0) return allArticles;
 
@@ -353,23 +438,33 @@
       return allArticles;
     }
 
+
+    // ── 7. PARSING DU XML PUBMED ──────────────────────────────────
+    /*
+      PubMed renvoie du XML structuré. Pour chaque article on extrait :
+      - PMID, titre, texte de l'abstract (sections concaténées)
+      - Date de publication : on préfère ArticleDate (date de publication
+        électronique), sinon PubDate (date print). MedlineDate est un
+        fallback pour les dates au format texte libre ("2023 Jan-Feb").
+    */
     const MONTH_MAP = {
-      jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',
-      jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'
+      jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06',
+      jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12'
     };
 
     function parseArticles(xmlText) {
       const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
       return Array.from(doc.querySelectorAll('PubmedArticle')).map(art => {
-        const pmid  = art.querySelector('PMID')?.textContent?.trim() ?? '';
-        const title = art.querySelector('ArticleTitle')?.textContent?.trim() ?? '';
-        const parts = Array.from(art.querySelectorAll('AbstractText')).map(n => n.textContent);
+        const pmid     = art.querySelector('PMID')?.textContent?.trim() ?? '';
+        const title    = art.querySelector('ArticleTitle')?.textContent?.trim() ?? '';
+        const parts    = Array.from(art.querySelectorAll('AbstractText')).map(n => n.textContent);
         const abstract = parts.join(' ');
 
-        // Publication date — prefer ArticleDate, fall back to PubDate
+        // Parsing de la date — retourne true si une date valide a été trouvée
         let pubDateSort = '0000-00', pubDateDisplay = '—';
         const tryDate = (node) => {
           if (!node) return false;
+          // Cas MedlineDate : format texte libre, on extrait juste l'année
           const medline = node.querySelector('MedlineDate')?.textContent;
           if (medline) {
             const m = medline.match(/(\d{4})/);
@@ -379,26 +474,66 @@
           if (!y) return false;
           const mo = (node.querySelector('Month')?.textContent ?? '').toLowerCase();
           const d  = node.querySelector('Day')?.textContent ?? '';
+          // Convertit le mois (texte "Jan" ou numérique "01") en "01"-"12"
           const mm = MONTH_MAP[mo.slice(0,3)] ?? (mo.match(/^\d+$/) ? mo.padStart(2,'0') : '00');
           const dd = d.padStart(2,'0') || '00';
-          pubDateSort    = `${y}-${mm}-${dd}`;
+          pubDateSort    = `${y}-${mm}-${dd}`; // format ISO pour tri lexicographique
           pubDateDisplay = mm !== '00' ? `${y}-${mm}` : y;
           return true;
         };
+        // Priorité ArticleDate (date de publication en ligne) > PubDate (date print)
         tryDate(art.querySelector('ArticleDate')) || tryDate(art.querySelector('PubDate'));
 
         return { pmid, title, abstract, pubDateSort, pubDateDisplay };
       });
     }
 
-    const ADVERSE_TERMS = ['adverse', 'side effect', 'toxicity', 'toxic', 'safety',
-      'tolerabilit', 'harm', 'risk', 'complication', 'event'];
 
-    // ── AE causality classifier ───────────────────────────────────
-    // Returns { verdict: 'yes'|'no'|'unclear', reason: string }
-    // 'yes'  → drug appears responsible for AE in this pathology
-    // 'no'   → drug appears safe / not responsible
-    // 'unclear' → not enough signal
+    // ── 8. EXTRACTION DE LA PHRASE DE SÉLECTION ───────────────────
+    /*
+      Parmi toutes les phrases de l'abstract, on choisit celle qui a le score
+      le plus élevé selon trois critères (cumulatifs) :
+        +3 si elle contient le nom du médicament
+        +2 si elle contient le nom de la maladie
+        +1 par terme adverse détecté (liste ADVERSE_TERMS)
+      En cas d'égalité, la première phrase scorée gagne.
+    */
+    const ADVERSE_TERMS = [
+      'adverse', 'side effect', 'toxicity', 'toxic', 'safety',
+      'tolerabilit', 'harm', 'risk', 'complication', 'event'
+    ];
+
+    function extractSelectionSentence(abstract, disease, drug) {
+      if (!abstract) return '';
+      const sentences = abstract.match(/[^.!?]+[.!?]+/g) ?? [];
+      const dl = disease.toLowerCase(), drl = drug.toLowerCase();
+      let best = '', bestScore = -1;
+      for (const s of sentences) {
+        const sl = s.toLowerCase();
+        let score = 0;
+        if (sl.includes(drl)) score += 3;
+        if (sl.includes(dl))  score += 2;
+        for (const t of ADVERSE_TERMS) if (sl.includes(t)) score += 1;
+        if (score > bestScore) { bestScore = score; best = s.trim(); }
+      }
+      return best || sentences[0]?.trim() || '';
+    }
+
+
+    // ── 9. CLASSIFIEUR DE CAUSALITÉ AE ───────────────────────────
+    /*
+      Heuristique basée sur des patterns regex appliqués aux phrases de
+      l'abstract qui mentionnent le médicament (contexte le plus pertinent).
+
+      Logique de verdict :
+        safeScore > 0  et causalScore == 0  → 'no'      (le médicament est sûr)
+        causalScore > 0 et safeScore == 0   → 'yes'     (causalité AE détectée)
+        les deux > 0                        → 'unclear' (signaux contradictoires)
+        les deux == 0                       → 'unclear' (pas assez d'information)
+
+      Note : on teste les SAFE_PATTERNS en priorité pour éviter les faux positifs
+      liés aux négations ("no adverse effects" ≠ "adverse effects").
+    */
     const CAUSAL_PATTERNS = [
       /\bdrug[- ]induced\b/,
       /\btreatment[- ](related|emergent|associated)\b/,
@@ -408,9 +543,9 @@
       /\b(significantly|substantially) (more|higher).{0,40}(adverse|event|effect|toxic)/,
       /\bpoorly tolerated\b/,
       /\bnot (well |safely )?tolerated\b/,
-      /\b(hepatotox|nephrotox|cardiotox|neurotox)/,
+      /\b(hepatotox|nephrotox|cardiotox|neurotox)/,  // organo-toxicités spécifiques
       /\bsevere (adverse|side|toxic)/,
-      /\bgrade [3-5]\b.{0,60}(adverse|toxic|event)/,
+      /\bgrade [3-5]\b.{0,60}(adverse|toxic|event)/,  // grades de toxicité CTCAE
     ];
 
     const SAFE_PATTERNS = [
@@ -429,17 +564,18 @@
     ];
 
     function classifyAE(abstract, selectionSentence, drug) {
-      // Analyse the selection sentence primarily, abstract as fallback
-      const texts = [selectionSentence, abstract].filter(Boolean);
+      const texts    = [selectionSentence, abstract].filter(Boolean);
       const combined = texts.join(' ').toLowerCase();
-      // Restrict to sentences that mention the drug (most relevant context)
+
+      // On restreint l'analyse aux phrases mentionnant le médicament
+      // pour éviter les faux positifs liés aux autres traitements cités
       const drugLower = drug.toLowerCase();
       const sentences = combined.match(/[^.!?]+[.!?]+/g) ?? [combined];
-      const relevant  = sentences.filter(s => s.includes(drugLower)).join(' ') || combined;
+      const relevant  = sentences.filter(s => drugLower && s.includes(drugLower)).join(' ') || combined;
 
       let causalScore = 0, safeScore = 0;
       for (const p of CAUSAL_PATTERNS) if (p.test(relevant)) causalScore++;
-      for (const p of SAFE_PATTERNS)  if (p.test(relevant)) safeScore++;
+      for (const p of SAFE_PATTERNS)   if (p.test(relevant)) safeScore++;
 
       if (safeScore > 0 && causalScore === 0) return { verdict: 'no',      reason: 'safe signal' };
       if (causalScore > 0 && safeScore === 0) return { verdict: 'yes',     reason: 'causal signal' };
@@ -447,31 +583,18 @@
       return { verdict: 'unclear', reason: 'no signal' };
     }
 
+    // Badges HTML pour les trois verdicts (injectés dans le tableau)
     const AE_BADGE = {
       yes:     '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">⚠ AE causal</span>',
       no:      '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">✓ No AE</span>',
       unclear: '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-500">? Unclear</span>',
     };
 
-    function extractSelectionSentence(abstract, disease, drug) {
-      if (!abstract) return '';
-      const sentences = abstract.match(/[^.!?]+[.!?]+/g) ?? [];
-      const dl = disease.toLowerCase(), drl = drug.toLowerCase();
-      let best = '', bestScore = -1;
-      for (const s of sentences) {
-        const sl = s.toLowerCase();
-        let score = 0;
-        if (sl.includes(drl)) score += 3;
-        if (sl.includes(dl))  score += 2;
-        for (const t of ADVERSE_TERMS) if (sl.includes(t)) score += 1;
-        if (score > bestScore) { bestScore = score; best = s.trim(); }
-      }
-      return best || sentences[0]?.trim() || '';
-    }
 
-    // ── UI state ──────────────────────────────────────────────────
-    let currentResults = [];
+    // ── ÉTAT GLOBAL UI ────────────────────────────────────────────
+    let currentResults = []; // tableau des articles de la dernière recherche
 
+    // Affiche la barre de statut avec un message et optionnellement une progress bar
     function setStatus(msg, fetched, total) {
       const box = document.getElementById('status');
       document.getElementById('status-text').textContent = msg;
@@ -499,15 +622,23 @@
       document.getElementById('error-box').classList.add('hidden');
     }
 
-    // ── Sort state ────────────────────────────────────────────────
+
+    // ── 10. TRI ET RENDU DU TABLEAU ───────────────────────────────
+    /*
+      sortState conserve la colonne active et la direction.
+      AE_ORDER définit l'ordre de tri pour les verdicts AE :
+        yes (rouge) < no (vert) < unclear (gris)
+    */
     const sortState = { col: null, dir: 'asc' };
     const AE_ORDER  = { yes: 0, no: 1, unclear: 2 };
 
+    // Retourne une copie triée de results selon sortState
     function sortedResults(results) {
       if (!sortState.col) return results;
       const sign = sortState.dir === 'asc' ? 1 : -1;
       return [...results].sort((a, b) => {
         if (sortState.col === 'date') {
+          // pubDateSort est en format ISO "YYYY-MM-DD" → tri lexicographique correct
           return sign * a.pubDateSort.localeCompare(b.pubDateSort);
         }
         if (sortState.col === 'ae') {
@@ -517,6 +648,7 @@
       });
     }
 
+    // Génère l'icône de tri (⇅ neutre, ↑ asc, ↓ desc) pour une colonne donnée
     function sortIcon(col) {
       if (sortState.col !== col) return '<span class="ml-1 text-slate-300">⇅</span>';
       return sortState.dir === 'asc'
@@ -524,6 +656,7 @@
         : '<span class="ml-1 text-blue-500">↓</span>';
     }
 
+    // Peuple le tableau HTML depuis currentResults (applique le tri courant)
     function renderResults(results) {
       const tbody = document.getElementById('results-body');
       tbody.innerHTML = '';
@@ -538,7 +671,7 @@
       document.getElementById('results-section').classList.remove('hidden');
       document.getElementById('result-count').textContent = `(${results.length})`;
 
-      // Update sort icons in headers
+      // Rafraîchit les icônes de tri dans les en-têtes
       document.getElementById('th-date').innerHTML = `Date${sortIcon('date')}`;
       document.getElementById('th-ae').innerHTML   = `AE causality${sortIcon('ae')}`;
 
@@ -566,11 +699,18 @@
       }
     }
 
+    // Échappe les caractères HTML spéciaux pour éviter les injections XSS
     function escHtml(s) {
       return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    // ── CSV export ────────────────────────────────────────────────
+
+    // ── 11. EXPORT CSV ────────────────────────────────────────────
+    /*
+      Le BOM UTF-8 (\uFEFF) est ajouté en tête pour que Excel détecte
+      l'encodage correctement sans configuration manuelle.
+      L'export respecte le tri courant (sortedResults).
+    */
     document.getElementById('export-btn').addEventListener('click', () => {
       if (!currentResults.length) return;
       const header = 'PMID,Date,Title,Selection Sentence,AE Causality\n';
@@ -584,8 +724,10 @@
       a.click();
     });
 
-    // ── Main search ───────────────────────────────────────────────
+
+    // ── BOUTON SEARCH — orchestration principale ──────────────────
     document.getElementById('search-btn').addEventListener('click', async () => {
+      // Lecture des paramètres selon le mode actif
       let disease = '', drug = '', rawQuery = '';
       if (currentMode === 'guided') {
         disease = document.getElementById('disease').value.trim();
@@ -596,13 +738,14 @@
         }
       } else {
         rawQuery = document.getElementById('pubmed-query').value.trim();
-        drug     = document.getElementById('drug-query').value.trim();
+        drug     = document.getElementById('drug-query').value.trim(); // optionnel
         if (!rawQuery) {
           showError('Please enter a PubMed query.');
           return;
         }
       }
 
+      // Normalise le range du slider (lo <= hi garanti)
       const startYear = Math.min(parseInt(minInput.value), parseInt(maxInput.value));
       const endYear   = Math.max(parseInt(minInput.value), parseInt(maxInput.value));
 
@@ -614,15 +757,14 @@
       try {
         setStatus('Contacting PubMed…');
 
+        // Lance la recherche exhaustive et reçoit les articles parsés
         const articles = await fetchAllArticles(
           disease, drug, startYear, endYear,
           (fetched, total) => setStatus(
-            total > 0
-              ? `Fetching articles… (${total.toLocaleString()} found)`
-              : 'Fetching articles…',
+            total > 0 ? `Fetching articles… (${total.toLocaleString()} found)` : 'Fetching articles…',
             fetched, total
           ),
-          rawQuery || null
+          rawQuery || null // null = mode guidé, string = mode requête brute
         );
 
         if (articles.length === 0) {
@@ -632,6 +774,8 @@
         }
 
         setStatus('Processing results…');
+
+        // Pour chaque article : extrait la phrase de sélection + classifie l'AE
         currentResults = articles.map(a => {
           const selectionSentence = extractSelectionSentence(a.abstract, disease, drug);
           const ae = classifyAE(a.abstract, selectionSentence, drug);
@@ -648,7 +792,9 @@
       }
     });
 
-    // ── Sortable column headers ───────────────────────────────────
+
+    // ── EN-TÊTES TRIABLES ─────────────────────────────────────────
+    // Clic sur une colonne : premier clic → asc, second clic → desc, etc.
     ['date', 'ae'].forEach(col => {
       document.getElementById(`th-${col}`).addEventListener('click', () => {
         if (sortState.col === col) {
@@ -661,7 +807,7 @@
       });
     });
 
-    // Allow Enter key to trigger search
+    // Touche Entrée → déclenche la recherche depuis n'importe quel champ texte
     ['disease', 'drug', 'drug-query'].forEach(id =>
       document.getElementById(id).addEventListener('keydown', e => {
         if (e.key === 'Enter') document.getElementById('search-btn').click();
