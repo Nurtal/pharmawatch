@@ -174,15 +174,29 @@
       </div>
 
       <!--
-        Slider de plage d'années (partagé entre les deux modes).
-        Deux <input range> superposés permettent de définir un intervalle [min, max].
-        La barre bleue (#range-track) est repositionnée dynamiquement en JS.
+        Sélecteur de plage de dates (partagé entre les deux modes).
+        Deux approches alternatives et synchronisées :
+        - Champs mois/année (date-from / date-to) pour une saisie précise
+        - Dual range slider pour une sélection rapide à l'année
+        Les deux contrôles se synchronisent mutuellement via JS.
       -->
       <div class="mb-6">
-        <div class="flex justify-between items-center mb-3">
-          <label class="text-sm font-medium text-slate-600">Publication year range</label>
-          <span class="text-sm font-semibold text-blue-700" id="year-label">2010 – 2026</span>
+        <label class="block text-sm font-medium text-slate-600 mb-3">Publication date range</label>
+        <!-- Sélecteurs mois/année -->
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-500">From</span>
+            <input type="month" id="date-from" value="2010-01" min="1990-01" max="2026-12"
+              class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <span class="text-slate-300 text-lg leading-none">—</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-500">To</span>
+            <input type="month" id="date-to" value="2026-03" min="1990-01" max="2026-12"
+              class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
         </div>
+        <!-- Slider rapide (granularité annuelle) -->
         <div class="relative range-slider mx-1 mb-4" style="height:18px;">
           <div class="range-track-bg" style="top:6px;"></div>
           <div class="range-track" id="range-track" style="top:6px;"></div>
@@ -313,26 +327,54 @@
     }
 
 
-    // ── 2. DUAL RANGE SLIDER ──────────────────────────────────────
+    // ── 2. DUAL RANGE SLIDER + SÉLECTEURS MOIS/ANNÉE ─────────────
+    /*
+      Deux contrôles synchronisés pour la plage de dates :
+      - Slider (granularité annuelle) : déplace l'année, conserve le mois
+        des champs mois/année.
+      - Champs <input type="month"> : mettent à jour l'année du slider.
+      Les dates sont transmises à l'API au format "YYYY/MM" (format NCBI).
+    */
     const minInput  = document.getElementById('year-min');
     const maxInput  = document.getElementById('year-max');
-    const yearLabel = document.getElementById('year-label');
+    const dateFrom  = document.getElementById('date-from');
+    const dateTo    = document.getElementById('date-to');
     const track     = document.getElementById('range-track');
     const SLIDER_MIN = 1990, SLIDER_MAX = 2026;
 
-    function updateSlider() {
-      let lo = parseInt(minInput.value), hi = parseInt(maxInput.value);
-      // Garantit que lo <= hi même si l'utilisateur croise les deux curseurs
-      if (lo > hi) { [lo, hi] = [hi, lo]; }
-      yearLabel.textContent = `${lo} – ${hi}`;
-      // Repositionne la barre bleue en pourcentages
+    // Met à jour uniquement la barre de progression bleue
+    function updateTrack(lo, hi) {
       const pct = v => (v - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN) * 100;
       track.style.left  = pct(lo) + '%';
       track.style.width = (pct(hi) - pct(lo)) + '%';
     }
+
+    // Appelé quand le slider bouge : met à jour l'année dans les champs mois,
+    // en conservant le mois déjà saisi
+    function updateSlider() {
+      let lo = parseInt(minInput.value), hi = parseInt(maxInput.value);
+      if (lo > hi) [lo, hi] = [hi, lo];
+      const fromMonth = dateFrom.value ? dateFrom.value.slice(5) : '01';
+      const toMonth   = dateTo.value   ? dateTo.value.slice(5)   : '12';
+      dateFrom.value = `${lo}-${fromMonth}`;
+      dateTo.value   = `${hi}-${toMonth}`;
+      updateTrack(lo, hi);
+    }
+
+    // Appelé quand un champ mois/année change : met à jour le slider
+    function updateDateInputs() {
+      const lo = Math.min(Math.max(parseInt(dateFrom.value) || SLIDER_MIN, SLIDER_MIN), SLIDER_MAX);
+      const hi = Math.min(Math.max(parseInt(dateTo.value)   || SLIDER_MAX, SLIDER_MIN), SLIDER_MAX);
+      minInput.value = lo;
+      maxInput.value = hi;
+      updateTrack(Math.min(lo, hi), Math.max(lo, hi));
+    }
+
     minInput.addEventListener('input', updateSlider);
     maxInput.addEventListener('input', updateSlider);
-    updateSlider(); // initialisation
+    dateFrom.addEventListener('input', updateDateInputs);
+    dateTo.addEventListener('input', updateDateInputs);
+    updateSlider(); // initialisation (synchronise les champs mois depuis les valeurs slider)
 
 
     // ── 3. CONSTRUCTION DE LA REQUÊTE PUBMED (mode guidé) ─────────
@@ -366,11 +408,12 @@
       sans renvoyer toute la liste de PMIDs à chaque appel.
       retmax=0 : on veut juste le count total, pas les IDs à ce stade.
     */
-    async function esearchWindow(query, startYear, endYear) {
+    // startDate / endDate au format "YYYY/MM" (accepté par l'API NCBI)
+    async function esearchWindow(query, startDate, endDate) {
       const url = BASE + 'esearch.fcgi?' + new URLSearchParams({
         db: 'pubmed', term: query, retmax: 0, retmode: 'json',
         usehistory: 'y', datetype: 'pdat',
-        mindate: startYear, maxdate: endYear
+        mindate: startDate, maxdate: endDate
       });
       const res = await fetch(url);
       if (!res.ok) throw new Error(`esearch HTTP ${res.status}`);
@@ -406,19 +449,24 @@
       - Un Set de PMIDs déjà vus évite les doublons aux frontières d'années.
       - rawQuery (mode PubMed query) remplace buildQuery() si fourni.
     */
-    async function fetchAllArticles(disease, drug, route, startYear, endYear, onProgress, rawQuery = null) {
+    // startDate / endDate au format "YYYY/MM"
+    async function fetchAllArticles(disease, drug, route, startDate, endDate, onProgress, rawQuery = null) {
       const query = rawQuery ?? buildQuery(disease, drug, route);
       const allArticles = [];
       const seenPmids = new Set(); // dédoublonnage inter-fenêtres
 
-      async function fetchWindow(y0, y1) {
-        const { webEnv, queryKey, count } = await esearchWindow(query, y0, y1);
+      // sd / ed : format "YYYY/MM" ou "YYYY" pour les fenêtres annuelles internes
+      async function fetchWindow(sd, ed) {
+        const { webEnv, queryKey, count } = await esearchWindow(query, sd, ed);
         if (count === 0) return;
+
+        // parseInt("2010/01") → 2010 (s'arrête au premier non-digit)
+        const y0 = parseInt(sd), y1 = parseInt(ed);
 
         if (count > 10000 && y0 < y1) {
           // Trop de résultats pour une seule requête → découpe année par année
           for (let y = y0; y <= y1; y++) {
-            await fetchWindow(y, y);
+            await fetchWindow(`${y}/01`, `${y}/12`);
             await new Promise(r => setTimeout(r, RATE_DELAY));
           }
           return;
@@ -442,11 +490,11 @@
       }
 
       // Pré-vérification du total sur la plage complète pour initialiser la barre
-      const { count: totalCount } = await esearchWindow(query, startYear, endYear);
+      const { count: totalCount } = await esearchWindow(query, startDate, endDate);
       if (totalCount === 0) return allArticles;
 
       onProgress(0, totalCount);
-      await fetchWindow(startYear, endYear);
+      await fetchWindow(startDate, endDate);
       return allArticles;
     }
 
@@ -761,9 +809,11 @@
         }
       }
 
-      // Normalise le range du slider (lo <= hi garanti)
-      const startYear = Math.min(parseInt(minInput.value), parseInt(maxInput.value));
-      const endYear   = Math.max(parseInt(minInput.value), parseInt(maxInput.value));
+      // Lit les dates depuis les champs mois/année, converties au format NCBI "YYYY/MM"
+      const fromRaw = dateFrom.value || `${SLIDER_MIN}/01`;
+      const toRaw   = dateTo.value   || `${SLIDER_MAX}/12`;
+      const startDate = (fromRaw <= toRaw ? fromRaw : toRaw).replace('-', '/');
+      const endDate   = (fromRaw <= toRaw ? toRaw   : fromRaw).replace('-', '/');
 
       hideError();
       document.getElementById('results-section').classList.add('hidden');
@@ -775,7 +825,7 @@
 
         // Lance la recherche exhaustive et reçoit les articles parsés
         const articles = await fetchAllArticles(
-          disease, drug, route, startYear, endYear,
+          disease, drug, route, startDate, endDate,
           (fetched, total) => setStatus(
             total > 0 ? `Fetching articles… (${total.toLocaleString()} found)` : 'Fetching articles…',
             fetched, total
