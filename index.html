@@ -654,6 +654,48 @@
     };
 
 
+    // ── 9b. FILTRE MODÈLES ANIMAUX (post-fetch, basé sur le texte) ──
+    /*
+      Exclut les articles dont le titre ou l'abstract laisse clairement penser
+      qu'il s'agit d'une étude sur modèle animal plutôt que d'un essai clinique
+      humain. Approche purement textuelle (pas de MeSH) pour ne pas contraindre
+      la requête PubMed.
+
+      Logique :
+        - On cherche des termes animaux forts dans title + abstract.
+        - Si on en trouve ET qu'aucun terme humain fort n'est présent,
+          l'article est exclu.
+        - La présence de termes humains prime toujours (un CT peut mentionner
+          des données animales en introduction sans en être).
+    */
+    const ANIMAL_TEXT_PATTERNS = [
+      /\bmouse\b/i, /\bmice\b/i, /\bmurine\b/i,
+      /\brat\b/i,   /\brats\b/i, /\brodent\b/i,
+      /\brabbit\b/i, /\brabbits\b/i,
+      /\bhamster\b/i, /\bguinea pig\b/i,
+      /\bzebrafish\b/i,
+      /\bcanine\b/i, /\bfeline\b/i, /\bporcine\b/i, /\bovine\b/i,
+      /\bprimate[s]?\b/i, /\bmonkey\b/i, /\bmonkeys\b/i,
+      /\banimal model[s]?\b/i, /\bmouse model\b/i, /\brat model\b/i,
+      /\bin vivo model\b/i, /\bxenograft\b/i, /\btransgenic mouse\b/i,
+    ];
+    const HUMAN_TEXT_PATTERNS = [
+      /\bpatient[s]?\b/i, /\bparticipant[s]?\b/i,
+      /\bvolunteer[s]?\b/i, /\bhealthy subject[s]?\b/i,
+      /\brandomized\b/i,  /\brandomised\b/i,
+      /\bplacebo\b/i, /\bdouble[- ]blind\b/i, /\bopen[- ]label\b/i,
+      /\bclinical trial\b/i, /\bphase [I-IV1-4]\b/i,
+    ];
+
+    function isAnimalStudy(title, abstract) {
+      const text = (title + ' ' + abstract).toLowerCase();
+      const hasAnimal = ANIMAL_TEXT_PATTERNS.some(p => p.test(text));
+      if (!hasAnimal) return false;
+      // Si au moins un marqueur humain est présent, on conserve l'article
+      return !HUMAN_TEXT_PATTERNS.some(p => p.test(text));
+    }
+
+
     // ── ÉTAT GLOBAL UI ────────────────────────────────────────────
     let currentResults = []; // tableau des articles de la dernière recherche
 
@@ -833,7 +875,10 @@
           rawQuery || null // null = mode guidé, string = mode requête brute
         );
 
-        if (articles.length === 0) {
+        // Filtre post-fetch : exclut les études sur modèles animaux
+        const humanArticles = articles.filter(a => !isAnimalStudy(a.title, a.abstract));
+
+        if (humanArticles.length === 0) {
           hideStatus();
           document.getElementById('empty-state').classList.remove('hidden');
           return;
@@ -842,7 +887,7 @@
         setStatus('Processing results…');
 
         // Pour chaque article : extrait la phrase de sélection + classifie l'AE
-        currentResults = articles.map(a => {
+        currentResults = humanArticles.map(a => {
           const selectionSentence = extractSelectionSentence(a.abstract, disease, drug, route);
           const ae = classifyAE(a.abstract, selectionSentence, drug);
           return { ...a, selectionSentence, ae };
