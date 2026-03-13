@@ -102,7 +102,7 @@
     </div>
   </header>
 
-  <main class="max-w-4xl mx-auto px-6 py-8 space-y-6">
+  <main class="max-w-[1600px] mx-auto px-6 py-8 space-y-6">
 
     <!-- ── Carte de recherche ───────────────────────────────────── -->
     <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
@@ -270,7 +270,7 @@
               <th class="px-4 py-3 text-left w-36">Journal</th>
               <th class="px-4 py-3 text-left">Title</th>
               <th class="px-4 py-3 text-left">Selection sentence</th>
-              <th class="px-4 py-3 text-left w-8">Cite</th>
+              <th class="px-4 py-3 text-left">Citation</th>
               <th id="th-ae" class="px-4 py-3 text-left w-32 cursor-pointer select-none hover:text-slate-700">AE causality⇅</th>
             </tr>
           </thead>
@@ -844,13 +844,8 @@
           <td class="px-4 py-3 align-top max-w-sm text-slate-600 italic text-xs leading-relaxed">
             ${escHtml(r.selectionSentence)}
           </td>
-          <td class="px-4 py-3 align-top">
-            <button onclick="copyCitation('${r.pmid}')" title="Copy citation"
-              class="p-1.5 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <rect x="9" y="9" width="13" height="13" rx="2"/><path stroke-linecap="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
-              </svg>
-            </button>
+          <td class="px-4 py-3 align-top max-w-sm text-xs text-slate-500 leading-relaxed">
+            ${escHtml(r.citation)}
           </td>
           <td class="px-4 py-3 align-top">
             ${AE_BADGE[r.ae.verdict]}
@@ -864,16 +859,6 @@
       return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    // Copie la citation NLM de l'article dans le presse-papier
-    function copyCitation(pmid) {
-      const result = currentResults.find(r => r.pmid === pmid);
-      if (!result) return;
-      navigator.clipboard.writeText(result.citation).catch(() => {
-        // Fallback pour les contextes sans accès clipboard (HTTP non sécurisé)
-        const ta = Object.assign(document.createElement('textarea'), { value: result.citation });
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
-      });
-    }
 
 
     // ── 11. EXPORT CSV ────────────────────────────────────────────
