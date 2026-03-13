@@ -633,8 +633,11 @@
       En cas d'égalité, la première phrase scorée gagne.
     */
     const ADVERSE_TERMS = [
-      'adverse', 'side effect', 'toxicity', 'toxic', 'safety',
-      'tolerabilit', 'harm', 'risk', 'complication', 'event'
+      'adverse', 'side effect', 'toxicity', 'toxic', 'safety', 'tolerabilit',
+      'harm', 'risk', 'complication', 'event', 'symptom', 'reaction',
+      'nausea', 'vomiting', 'dizziness', 'headache', 'fatigue', 'rash',
+      'pain', 'bleeding', 'insomnia', 'dyspnea', 'oedema', 'edema',
+      'discontinu', 'withdrew', 'dose reduction', 'dose modification',
     ];
 
     function extractSelectionSentence(abstract, disease, drug, route) {
@@ -659,19 +662,44 @@
 
     // ── 9. CLASSIFIEUR DE CAUSALITÉ AE ───────────────────────────
     /*
-      Heuristique basée sur des patterns regex appliqués aux phrases de
-      l'abstract qui mentionnent le médicament (contexte le plus pertinent).
+      Analyse phrase par phrase les phrases de l'abstract qui mentionnent
+      le médicament. Deux améliorations clés par rapport à la v1 :
 
-      Logique de verdict :
-        safeScore > 0  et causalScore == 0  → 'no'      (le médicament est sûr)
-        causalScore > 0 et safeScore == 0   → 'yes'     (causalité AE détectée)
-        les deux > 0                        → 'unclear' (signaux contradictoires)
-        les deux == 0                       → 'unclear' (pas assez d'information)
+      1. CONTEXT_EXCLUSION — les phrases décrivant des critères d'inclusion/
+         exclusion, des comorbidités ou des caractéristiques à l'inclusion
+         sont ignorées (elles ne reflètent pas un effet du traitement).
 
-      Note : on teste les SAFE_PATTERNS en priorité pour éviter les faux positifs
-      liés aux négations ("no adverse effects" ≠ "adverse effects").
+      2. CAUSAL_PATTERNS étendu — causalité indirecte couverte :
+         - causalité temporelle ("difficulty X after/following treatment")
+         - symptômes rapportés/développés par les patients
+         - arrêt de traitement / réduction de dose liés à un EI
+         - symptômes cliniques courants + lien temporel au médicament
+
+      Logique de verdict (inchangée) :
+        safeScore > 0  et causalScore == 0  → 'no'
+        causalScore > 0 et safeScore == 0   → 'yes'
+        les deux > 0                        → 'unclear'
+        les deux == 0                       → 'unclear'
     */
+
+    // Phrases décrivant des conditions PRÉ-existantes ou des critères de
+    // sélection : elles ne doivent pas être comptabilisées comme signal AE
+    const CONTEXT_EXCLUSION = [
+      /\b(inclusion|exclusion|eligibility)\s*criteri/,
+      /\bhistory of\b/,
+      /\bpre[- ]existing\b/,
+      /\bat baseline\b/,
+      /\bprior to (treatment|study|randomiz|enroll|the trial)\b/,
+      /\bbefore (treatment|randomiz|enroll|the (study|trial))\b/,
+      /\bcomorbid/,
+      /\bwere (excluded|enrolled|eligible|included|randomized|randomised)\b/,
+      /\b(enrolled|eligible|included)\s+(if|with|who|based)\b/,
+      /\bbackground (therapy|treatment|medication)\b/,
+      /\bconcomitant (medication|treatment|therapy)\b/,
+    ];
+
     const CAUSAL_PATTERNS = [
+      // ── Causalité explicite ──────────────────────────────────────
       /\bdrug[- ]induced\b/,
       /\btreatment[- ](related|emergent|associated)\b/,
       /\b(caused?|induced?|triggered?|resulted? in|led to)\b.{0,60}(adverse|side effect|toxic|harm)/,
@@ -680,9 +708,28 @@
       /\b(significantly|substantially) (more|higher).{0,40}(adverse|event|effect|toxic)/,
       /\bpoorly tolerated\b/,
       /\bnot (well |safely )?tolerated\b/,
-      /\b(hepatotox|nephrotox|cardiotox|neurotox)/,  // organo-toxicités spécifiques
+      /\b(hepatotox|nephrotox|cardiotox|neurotox)/,
       /\bsevere (adverse|side|toxic)/,
-      /\bgrade [3-5]\b.{0,60}(adverse|toxic|event)/,  // grades de toxicité CTCAE
+      /\bgrade [3-5]\b.{0,60}(adverse|toxic|event)/,
+
+      // ── Arrêt / modification de dose liés à un EI ───────────────
+      /\b(discontinu\w+|withdrew?|stopped?|terminat\w+)\b.{0,60}(due to|because of|owing to|related to)\b/,
+      /\b(dose[- ]reduc\w+|dose[- ]modif\w+|dose[- ]delay\w+|dose[- ]interrupt\w+)\b.{0,60}(due to|because of|toxicity|adverse)\b/,
+
+      // ── Causalité temporelle (symptôme après exposition) ─────────
+      // ex : "difficulty identifying colors for two weeks after consuming X"
+      /\b(after|following|upon)\b.{0,80}(taking|receiving|consuming|initiating|starting|administration|treatment with|exposure to)\b/,
+      /\b(during|throughout)\b.{0,40}(treatment|therapy|administration)\b.{0,80}(experienc\w+|develop\w+|report\w+|occurr\w+|appear\w+)\b/,
+
+      // ── Symptômes rapportés / développés par les patients ────────
+      /\b(patients?|participants?|subjects?)\b.{0,60}(developed?|experienced?|reported?|complained? of|presented? with|suffered\w*|noted?)\b/,
+
+      // ── Symptômes cliniques courants liés temporellement ─────────
+      /\b(nausea|vomiting|diarrhea|diarrhoea|constipation|headache|dizziness|vertigo|fatigue|rash|pruritus|urticaria|insomnia|dyspnea|dyspnoea|oedema|edema|bleeding|haemorrhage|hemorrhage|palpitation|tremor|syncope|tinnitus|paraesthesia|paresthesia|numbness|weakness|confusion|hallucination)\b.{0,80}(after|following|during|upon|with|under)\b/,
+
+      // ── Altération fonctionnelle liée temporellement ─────────────
+      // ex : "difficulty identifying colors … after consuming"
+      /\b(difficult\w+|difficulty|inability|unable to|impair\w+|disturb\w+|deficits?|loss of|decreas\w+|reduc\w+|deteriorat\w+)\b.{0,120}(after|following|during|upon)\b/,
     ];
 
     const SAFE_PATTERNS = [
@@ -704,15 +751,23 @@
       const texts    = [selectionSentence, abstract].filter(Boolean);
       const combined = texts.join(' ').toLowerCase();
 
-      // On restreint l'analyse aux phrases mentionnant le médicament
-      // pour éviter les faux positifs liés aux autres traitements cités
       const drugLower = drug.toLowerCase();
       const sentences = combined.match(/[^.!?]+[.!?]+/g) ?? [combined];
-      const relevant  = sentences.filter(s => drugLower && s.includes(drugLower)).join(' ') || combined;
+
+      // Phrases mentionnant le médicament (ou toutes si drug vide)
+      const drugSentences = sentences.filter(s => !drugLower || s.includes(drugLower));
+      const pool = drugSentences.length ? drugSentences : sentences;
 
       let causalScore = 0, safeScore = 0;
-      for (const p of CAUSAL_PATTERNS) if (p.test(relevant)) causalScore++;
-      for (const p of SAFE_PATTERNS)   if (p.test(relevant)) safeScore++;
+      for (const s of pool) {
+        // Ignore les phrases en contexte de critères d'inclusion /
+        // comorbidités / baseline : elles ne décrivent pas un effet du traitement
+        const isBaselineCtx = CONTEXT_EXCLUSION.some(p => p.test(s));
+        if (!isBaselineCtx) {
+          for (const p of CAUSAL_PATTERNS) if (p.test(s)) causalScore++;
+          for (const p of SAFE_PATTERNS)   if (p.test(s)) safeScore++;
+        }
+      }
 
       if (safeScore > 0 && causalScore === 0) return { verdict: 'no',      reason: 'safe signal' };
       if (causalScore > 0 && safeScore === 0) return { verdict: 'yes',     reason: 'causal signal' };
