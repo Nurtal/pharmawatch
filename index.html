@@ -125,17 +125,28 @@
         </button>
       </div>
 
-      <!-- Mode guidé : deux champs texte (maladie + médicament) -->
+      <!-- Mode guidé : trois champs texte (maladie + médicament + voie d'administration), tous optionnels -->
       <div id="mode-guided">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           <div>
-            <label class="block text-sm font-medium text-slate-600 mb-1" for="disease">Disease</label>
+            <label class="block text-sm font-medium text-slate-600 mb-1" for="disease">
+              Disease <span class="font-normal text-slate-400">(optional)</span>
+            </label>
             <input id="disease" type="text" placeholder="e.g. type 2 diabetes"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-600 mb-1" for="drug">Drug / Molecule</label>
+            <label class="block text-sm font-medium text-slate-600 mb-1" for="drug">
+              Drug / Molecule <span class="font-normal text-slate-400">(optional)</span>
+            </label>
             <input id="drug" type="text" placeholder="e.g. metformin"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1" for="route">
+              Administration route <span class="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input id="route" type="text" placeholder="e.g. oral, intravenous"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
         </div>
@@ -337,13 +348,14 @@
     const EFETCH_BATCH = 200; // articles par appel efetch (max safe sans API key)
     const RATE_DELAY   = 350; // délai entre requêtes en ms (limite NCBI : 3 req/s)
 
-    function buildQuery(disease, drug) {
-      return [
-        `(${disease}[MeSH Terms] OR ${disease}[Title/Abstract])`,
-        `AND (${drug}[MeSH Terms] OR ${drug}[Title/Abstract])`,
-        'AND "adverse effects"[Subheading]',
-        'AND "Clinical Trial"[Publication Type]'
-      ].join(' ');
+    function buildQuery(disease, drug, route) {
+      const parts = [];
+      if (disease) parts.push(`(${disease}[MeSH Terms] OR ${disease}[Title/Abstract])`);
+      if (drug)    parts.push(`(${drug}[MeSH Terms] OR ${drug}[Title/Abstract])`);
+      if (route)   parts.push(`(${route}[MeSH Terms] OR ${route}[Title/Abstract])`);
+      parts.push('"adverse effects"[Subheading]');
+      parts.push('"Clinical Trial"[Publication Type]');
+      return parts.join(' AND ');
     }
 
 
@@ -394,8 +406,8 @@
       - Un Set de PMIDs déjà vus évite les doublons aux frontières d'années.
       - rawQuery (mode PubMed query) remplace buildQuery() si fourni.
     */
-    async function fetchAllArticles(disease, drug, startYear, endYear, onProgress, rawQuery = null) {
-      const query = rawQuery ?? buildQuery(disease, drug);
+    async function fetchAllArticles(disease, drug, route, startYear, endYear, onProgress, rawQuery = null) {
+      const query = rawQuery ?? buildQuery(disease, drug, route);
       const allArticles = [];
       const seenPmids = new Set(); // dédoublonnage inter-fenêtres
 
@@ -503,16 +515,19 @@
       'tolerabilit', 'harm', 'risk', 'complication', 'event'
     ];
 
-    function extractSelectionSentence(abstract, disease, drug) {
+    function extractSelectionSentence(abstract, disease, drug, route) {
       if (!abstract) return '';
       const sentences = abstract.match(/[^.!?]+[.!?]+/g) ?? [];
-      const dl = disease.toLowerCase(), drl = drug.toLowerCase();
+      const dl  = disease.toLowerCase();
+      const drl = drug.toLowerCase();
+      const rl  = route.toLowerCase();
       let best = '', bestScore = -1;
       for (const s of sentences) {
         const sl = s.toLowerCase();
         let score = 0;
-        if (sl.includes(drl)) score += 3;
-        if (sl.includes(dl))  score += 2;
+        if (drl && sl.includes(drl)) score += 3;
+        if (dl  && sl.includes(dl))  score += 2;
+        if (rl  && sl.includes(rl))  score += 1;
         for (const t of ADVERSE_TERMS) if (sl.includes(t)) score += 1;
         if (score > bestScore) { bestScore = score; best = s.trim(); }
       }
@@ -728,12 +743,13 @@
     // ── BOUTON SEARCH — orchestration principale ──────────────────
     document.getElementById('search-btn').addEventListener('click', async () => {
       // Lecture des paramètres selon le mode actif
-      let disease = '', drug = '', rawQuery = '';
+      let disease = '', drug = '', route = '', rawQuery = '';
       if (currentMode === 'guided') {
         disease = document.getElementById('disease').value.trim();
         drug    = document.getElementById('drug').value.trim();
-        if (!disease || !drug) {
-          showError('Please enter both a disease and a drug / molecule name.');
+        route   = document.getElementById('route').value.trim();
+        if (!disease && !drug && !route) {
+          showError('Please enter at least one search term (disease, drug, or administration route).');
           return;
         }
       } else {
@@ -759,7 +775,7 @@
 
         // Lance la recherche exhaustive et reçoit les articles parsés
         const articles = await fetchAllArticles(
-          disease, drug, startYear, endYear,
+          disease, drug, route, startYear, endYear,
           (fetched, total) => setStatus(
             total > 0 ? `Fetching articles… (${total.toLocaleString()} found)` : 'Fetching articles…',
             fetched, total
@@ -777,7 +793,7 @@
 
         // Pour chaque article : extrait la phrase de sélection + classifie l'AE
         currentResults = articles.map(a => {
-          const selectionSentence = extractSelectionSentence(a.abstract, disease, drug);
+          const selectionSentence = extractSelectionSentence(a.abstract, disease, drug, route);
           const ae = classifyAE(a.abstract, selectionSentence, drug);
           return { ...a, selectionSentence, ae };
         });
@@ -808,7 +824,7 @@
     });
 
     // Touche Entrée → déclenche la recherche depuis n'importe quel champ texte
-    ['disease', 'drug', 'drug-query'].forEach(id =>
+    ['disease', 'drug', 'route', 'drug-query'].forEach(id =>
       document.getElementById(id).addEventListener('keydown', e => {
         if (e.key === 'Enter') document.getElementById('search-btn').click();
       })
