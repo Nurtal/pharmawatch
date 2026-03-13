@@ -257,7 +257,7 @@
 
       <!--
         Tableau des résultats.
-        Colonnes : PMID (lien PubMed) | Date | Title | Selection sentence | AE causality
+        Colonnes : PMID | Date | Journal | Title | Selection sentence | Citation | AE causality
         Les colonnes Date et AE causality sont triables (clic sur l'en-tête).
         Les icônes ⇅ / ↑ / ↓ sont injectées dynamiquement par renderResults().
       -->
@@ -267,8 +267,10 @@
             <tr>
               <th class="px-4 py-3 text-left w-24">PMID</th>
               <th id="th-date" class="px-4 py-3 text-left w-24 cursor-pointer select-none hover:text-slate-700">Date⇅</th>
+              <th class="px-4 py-3 text-left w-36">Journal</th>
               <th class="px-4 py-3 text-left">Title</th>
               <th class="px-4 py-3 text-left">Selection sentence</th>
+              <th class="px-4 py-3 text-left w-8">Cite</th>
               <th id="th-ae" class="px-4 py-3 text-left w-32 cursor-pointer select-none hover:text-slate-700">AE causality⇅</th>
             </tr>
           </thead>
@@ -520,6 +522,25 @@
         const parts    = Array.from(art.querySelectorAll('AbstractText')).map(n => n.textContent);
         const abstract = parts.join(' ');
 
+        // Revue : abréviation ISO de préférence, sinon titre complet
+        const journal = art.querySelector('ISOAbbreviation')?.textContent?.trim()
+                     ?? art.querySelector('Journal > Title')?.textContent?.trim()
+                     ?? '';
+
+        // Localisation bibliographique
+        const volume = art.querySelector('Volume')?.textContent?.trim() ?? '';
+        const issue  = art.querySelector('Issue')?.textContent?.trim() ?? '';
+        const pages  = art.querySelector('MedlinePgn')?.textContent?.trim() ?? '';
+        const doi    = art.querySelector('ArticleId[IdType="doi"]')?.textContent?.trim() ?? '';
+
+        // Auteurs : LastName Initials ; CollectiveName pour les consortiums
+        const authors = Array.from(art.querySelectorAll('Author')).map(a => {
+          const last = a.querySelector('LastName')?.textContent?.trim() ?? '';
+          const init = a.querySelector('Initials')?.textContent?.trim() ?? '';
+          return last ? (init ? `${last} ${init}` : last)
+                      : (a.querySelector('CollectiveName')?.textContent?.trim() ?? '');
+        }).filter(Boolean);
+
         // Parsing de la date — retourne true si une date valide a été trouvée
         let pubDateSort = '0000-00', pubDateDisplay = '—';
         const tryDate = (node) => {
@@ -544,8 +565,50 @@
         // Priorité ArticleDate (date de publication en ligne) > PubDate (date print)
         tryDate(art.querySelector('ArticleDate')) || tryDate(art.querySelector('PubDate'));
 
-        return { pmid, title, abstract, pubDateSort, pubDateDisplay };
+        return { pmid, title, abstract, journal, volume, issue, pages, doi, authors, pubDateSort, pubDateDisplay };
       });
+    }
+
+
+    // ── 7b. CONSTRUCTION DE LA CITATION (style NLM/Vancouver) ─────
+    /*
+      Format : LastName1 AB, LastName2 CD, et al. Title. J Abbrev.
+               YYYY Mon;Vol(Issue):Pages. doi: 10.xxx/xxx. PMID: 12345678.
+      Identique à ce que PubMed génère via le bouton "Cite".
+    */
+    const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function buildCitation({ authors, title, journal, pubDateDisplay, volume, issue, pages, doi, pmid }) {
+      const authorStr = authors.length === 0 ? '' :
+        (authors.length > 6 ? authors.slice(0, 6).join(', ') + ', et al.' : authors.join(', '));
+
+      const titleStr = title ? (title.endsWith('.') ? title : title + '.') : '';
+
+      // Date au format NLM : "YYYY Mon" ou "YYYY"
+      let dateStr = '';
+      if (pubDateDisplay && pubDateDisplay !== '—') {
+        const [y, mm] = pubDateDisplay.split('-');
+        const monthName = mm ? (MONTH_ABBR[parseInt(mm, 10) - 1] ?? '') : '';
+        dateStr = monthName ? `${y} ${monthName}` : y;
+      }
+
+      // Partie journal : "J Abbrev. YYYY Mon;Vol(Issue):Pages."
+      let journalPart = journal || '';
+      if (dateStr) journalPart += `. ${dateStr}`;
+      if (volume) {
+        journalPart += `;${volume}`;
+        if (issue) journalPart += `(${issue})`;
+      }
+      if (pages) journalPart += `:${pages}`;
+      if (journalPart) journalPart += '.';
+
+      return [
+        authorStr,
+        titleStr,
+        journalPart,
+        doi    ? `doi: ${doi}.`        : '',
+        pmid   ? `PMID: ${pmid}.`      : '',
+      ].filter(Boolean).join(' ');
     }
 
 
@@ -772,11 +835,22 @@
           <td class="px-4 py-3 align-top text-xs text-slate-500 whitespace-nowrap">
             ${escHtml(r.pubDateDisplay)}
           </td>
+          <td class="px-4 py-3 align-top text-xs text-slate-600 max-w-[9rem] leading-snug">
+            ${escHtml(r.journal)}
+          </td>
           <td class="px-4 py-3 align-top max-w-xs">
             <span class="text-slate-800 leading-snug">${escHtml(r.title)}</span>
           </td>
           <td class="px-4 py-3 align-top max-w-sm text-slate-600 italic text-xs leading-relaxed">
             ${escHtml(r.selectionSentence)}
+          </td>
+          <td class="px-4 py-3 align-top">
+            <button onclick="copyCitation('${r.pmid}')" title="Copy citation"
+              class="p-1.5 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <rect x="9" y="9" width="13" height="13" rx="2"/><path stroke-linecap="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+              </svg>
+            </button>
           </td>
           <td class="px-4 py-3 align-top">
             ${AE_BADGE[r.ae.verdict]}
@@ -790,6 +864,17 @@
       return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
+    // Copie la citation NLM de l'article dans le presse-papier
+    function copyCitation(pmid) {
+      const result = currentResults.find(r => r.pmid === pmid);
+      if (!result) return;
+      navigator.clipboard.writeText(result.citation).catch(() => {
+        // Fallback pour les contextes sans accès clipboard (HTTP non sécurisé)
+        const ta = Object.assign(document.createElement('textarea'), { value: result.citation });
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      });
+    }
+
 
     // ── 11. EXPORT CSV ────────────────────────────────────────────
     /*
@@ -799,9 +884,9 @@
     */
     document.getElementById('export-btn').addEventListener('click', () => {
       if (!currentResults.length) return;
-      const header = 'PMID,Date,Title,Selection Sentence,AE Causality\n';
+      const header = 'PMID,Date,Journal,Title,Selection Sentence,Citation,AE Causality\n';
       const rows = sortedResults(currentResults).map(r =>
-        `${r.pmid},${r.pubDateDisplay},"${r.title.replace(/"/g,'""')}","${r.selectionSentence.replace(/"/g,'""')}","${r.ae.verdict}"`
+        `${r.pmid},${r.pubDateDisplay},"${r.journal.replace(/"/g,'""')}","${r.title.replace(/"/g,'""')}","${r.selectionSentence.replace(/"/g,'""')}","${r.citation.replace(/"/g,'""')}","${r.ae.verdict}"`
       ).join('\n');
       const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8;' });
       const a = Object.assign(document.createElement('a'), {
@@ -867,11 +952,12 @@
 
         setStatus('Processing results…');
 
-        // Pour chaque article : extrait la phrase de sélection + classifie l'AE
+        // Pour chaque article : extrait la phrase de sélection, classifie l'AE, construit la citation
         currentResults = humanArticles.map(a => {
           const selectionSentence = extractSelectionSentence(a.abstract, disease, drug, route);
-          const ae = classifyAE(a.abstract, selectionSentence, drug);
-          return { ...a, selectionSentence, ae };
+          const ae      = classifyAE(a.abstract, selectionSentence, drug);
+          const citation = buildCitation(a);
+          return { ...a, selectionSentence, ae, citation };
         });
 
         hideStatus();
